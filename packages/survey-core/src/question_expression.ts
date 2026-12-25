@@ -1,4 +1,5 @@
 import { HashTable, Helpers, createDate } from "./helpers";
+import { InputMaskCurrency } from "./mask/mask_currency";
 import { Base } from "./base";
 import { Question, QuestionValueType } from "./question";
 import { Serializer } from "./jsonobject";
@@ -211,12 +212,38 @@ export class QuestionExpressionModel extends Question {
   private getNumberValue(val: any): any {
     return typeof val === "string" ? Helpers.getNumber(val) : val;
   }
+  private currencyMask: InputMaskCurrency;
+  public get maskSettings(): InputMaskCurrency {
+    if (!this.currencyMask) {
+      const mask = this.currencyMask = new InputMaskCurrency();
+      mask.owner = this.surveyImpl;
+      mask.onPropertyChanged.add((_, options) => {
+        this.onNestedPropertyChanged.fire(this, { name: "maskSettings", newValue: options.newValue, nestedName: options.name });
+        this.updateFormatedValue();
+      });
+    }
+    return this.currencyMask;
+  }
+  protected onSetData(): void {
+    super.onSetData();
+    if (this.currencyMask) {
+      this.currencyMask.owner = this.surveyImpl;
+      this.updateFormatedValue();
+    }
+  }
+  public localeChanged(): void {
+    super.localeChanged();
+    this.currencyMask?.localeChanged();
+  }
   protected getValueAsStr(val: any): string {
     if (this.displayStyle == "date") {
       const d = createDate("question-expression", val);
       if (!!d && !!d.toLocaleDateString) return d.toLocaleDateString();
     }
     if (this.displayStyle != "none" && Helpers.isNumber(val)) {
+      if (this.displayStyle === "currency" && this.currencyMask && Object.keys(this.currencyMask.getData()).length > 0) {
+        return this.currencyMask.getMaskedValue(this.getNumberValue(val));
+      }
       var locale = this.getLocale();
       if (!locale) locale = "en";
       var options = {
@@ -440,6 +467,17 @@ Serializer.addClass(
       name: "displayStyle",
       default: "none",
       choices: ["none", "decimal", "currency", "percent", "date"],
+    },
+    {
+      name: "maskSettings:currencymask",
+      dependsOn: "displayStyle",
+      visibleIf: (obj: QuestionExpressionModel) => obj.displayStyle === "currency",
+      onGetValue: (obj: QuestionExpressionModel) => obj.maskSettings.getData(),
+      onSerializeValue: (obj: QuestionExpressionModel) => {
+        const data = obj.maskSettings.getData();
+        return Object.keys(data).length ? data : undefined;
+      },
+      onSetValue: (obj: QuestionExpressionModel, value: any) => obj.maskSettings.setData(value || {})
     },
     {
       name: "currency",

@@ -1,3 +1,4 @@
+import { InputMaskCurrency } from "../src/mask/mask_currency";
 import { SurveyModel } from "../src/survey";
 import { QuestionExpressionModel } from "../src/question_expression";
 import { QuestionPanelDynamicModel } from "../src/question_paneldynamic";
@@ -24,6 +25,53 @@ describe("QuestionExpression", () => {
     survey.pages[0].addNewQuestion("expression", "exp")
   );
     expect(expression, "expression question is created").toBeTruthy();
+  });
+
+  const euroMask = {
+    decimalSeparator: ",", thousandsSeparator: " ", currencySymbol: "\u20AC", currencyPattern: "# @",
+    precision: 2, showTrailingZeros: true
+  };
+
+  test("Currency mask formats an expression without changing its value, #11115", () => {
+    const survey = new SurveyModel({ elements: [
+      { type: "text", name: "amount" },
+      { type: "expression", name: "cost", expression: "{amount}", displayStyle: "currency",
+        maskSettings: euroMask, format: "Cost: {0}" }
+    ] });
+    survey.setValue("amount", 88123.34);
+    const cost = <QuestionExpressionModel>survey.getQuestionByName("cost");
+    expect(cost.formatedValue).toBe("Cost: 88 123,34 \u20AC");
+    expect(cost.value).toBe(88123.34);
+    survey.setValue("amount", 0);
+    expect(cost.formatedValue).toBe("Cost: 0,00 \u20AC");
+    const restored = new SurveyModel(survey.toJSON());
+    cost.maskSettings.currencySymbol = "EUR";
+    expect(cost.formatedValue).toBe("Cost: 0,00 EUR");
+    cost.displayStyle = "decimal";
+    expect(cost.formatedValue).toBe("Cost: 0");
+    restored.setValue("amount", -1234.5);
+    expect(restored.getQuestionByName("cost").displayValue).toBe("Cost: -1 234,50 \u20AC");
+  });
+
+  test("Matrix currency total uses the column currency mask, #11115", () => {
+    const survey = new SurveyModel({ elements: [{
+      type: "matrixdynamic", name: "items", columns: [{
+        name: "cost", cellType: "text", maskType: "currency", maskSettings: euroMask,
+        totalType: "sum", totalDisplayStyle: "currency"
+      }]
+    }] });
+    const items = <QuestionMatrixDynamicModel>survey.getQuestionByName("items");
+    items.value = [{ cost: 88000 }, { cost: 123.34 }];
+    const total = items.visibleTotalRow.cells[0].question;
+    expect(total.value).toBe(88123.34);
+    expect(total.displayValue).toBe("88 123,34 \u20AC");
+    items.value = [{ cost: 1234.5 }];
+    expect(total.displayValue).toBe("1 234,50 \u20AC");
+    const column = <QuestionTextModel>items.columns[0].templateQuestion;
+    (<InputMaskCurrency>column.maskSettings).currencySymbol = "EUR";
+    expect(total.displayValue).toBe("1 234,50 EUR");
+    column.maskType = "none";
+    expect(total.displayValue).toBe("$1,234.50");
   });
 
   test("Simple calculation", () => {

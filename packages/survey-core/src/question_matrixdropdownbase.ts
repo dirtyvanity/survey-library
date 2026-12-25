@@ -188,6 +188,10 @@ export class MatrixDropdownTotalCell extends MatrixDropdownCell {
     try {
       this.column.updateCellQuestion(question, function (json) {
         delete json["defaultValue"];
+        // A total can outlive a change of the column mask. Clear the old settings too.
+        if (!json.maskSettings || (json.maskType && json.maskType !== "currency")) {
+          json.maskSettings = {};
+        }
       });
       question.expression = this.getTotalExpression();
       question.format = this.column.totalFormat;
@@ -1710,7 +1714,13 @@ export class QuestionMatrixDropdownModelBase extends QuestionRecordsModel implem
     this.updateHasFooter();
     // Before the return below: the sort bar offers the columns without any row too.
     this.updateRecordsBar();
-    if (!this.generatedVisibleRows) return;
+    // A total can be read before the first row is rendered.
+    if (!this.generatedVisibleRows) {
+      if (name === "maskType" || name === "maskSettings") {
+        this.generatedTotalRow?.updateCellQuestionOnColumnChanged(column, name, newValue);
+      }
+      return;
+    }
     for (var i = 0; i < this.generatedVisibleRows.length; i++) {
       this.generatedVisibleRows[i].updateCellQuestionOnColumnChanged(
         column,
@@ -1731,6 +1741,9 @@ export class QuestionMatrixDropdownModelBase extends QuestionRecordsModel implem
     }
   }
   onColumnNestedPropertyChanged(column: MatrixDropdownColumn, name: string, nestedName: string, newValue: any): void {
+    if (name === "maskSettings" && this.generatedTotalRow) {
+      this.generatedTotalRow.updateCellQuestionOnColumnChanged(column, name, newValue);
+    }
     if (!this.generatedVisibleRows) return;
     for (var i = 0; i < this.generatedVisibleRows.length; i++) {
       const row = this.generatedVisibleRows[i];
